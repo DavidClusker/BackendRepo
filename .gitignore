@@ -1,0 +1,29 @@
+# React
+node_modules/
+build/
+coverage/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Database and logs
+*.db
+*.sqlite3
+*.log
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+
+# Archive files
+*.zip
