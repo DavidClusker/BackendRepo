@@ -93,6 +93,119 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     logging.info("Deleted item id=%s", item_id)
     return {"message": "Item deleted successfully"}
 
+# SoundSpace - Collection REST API
+
+# CREATE - Create a new sound collection
+@app.post("/api/collections",
+          response_model=schemas.Collection,
+          status_code=201)
+def create_collection(
+    collection: schemas.CollectionCreate,
+    db: Session = Depends(get_db)
+):
+    db_collection = models.Collection(
+        **collection.model_dump()
+    )
+
+    db.add(db_collection)
+    db.commit()
+    db.refresh(db_collection)
+
+    logging.info(
+        "Created collection id=%s", db_collection.id
+    )
+
+    return db_collection
+
+
+# READ - Retrieve all sound collections
+@app.get("/api/collections",
+         response_model=list[schemas.Collection])
+def read_collections(db: Session = Depends(get_db)):
+    collections = db.query(models.Collection).all()
+
+    logging.info(
+        "Retrieved %s collections", len(collections)
+    )
+
+    return collections
+
+
+# READ - Retrieve a single collection
+@app.get("/api/collections/{collection_id}",
+         response_model=schemas.Collection)
+def read_collection(
+    collection_id: int,
+    db: Session = Depends(get_db)
+):
+    collection = db.query(models.Collection).filter(
+        models.Collection.id == collection_id
+    ).first()
+
+    if collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
+
+    return collection
+
+
+# UPDATE - Update an existing collection
+@app.put("/api/collections/{collection_id}",
+         response_model=schemas.Collection)
+def update_collection(
+    collection_id: int,
+    collection: schemas.CollectionCreate,
+    db: Session = Depends(get_db)
+):
+    db_collection = db.query(models.Collection).filter(
+        models.Collection.id == collection_id
+    ).first()
+
+    if db_collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
+
+    for field, value in collection.model_dump().items():
+        setattr(db_collection, field, value)
+
+    db.commit()
+    db.refresh(db_collection)
+
+    logging.info(
+        "Updated collection id=%s", collection_id
+    )
+
+    return db_collection
+
+
+# DELETE - Remove a sound collection
+@app.delete("/api/collections/{collection_id}")
+def delete_collection(
+    collection_id: int,
+    db: Session = Depends(get_db)
+):
+    collection = db.query(models.Collection).filter(
+        models.Collection.id == collection_id
+    ).first()
+
+    if collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
+
+    db.delete(collection)
+    db.commit()
+
+    logging.info(
+        "Deleted collection id=%s", collection_id
+    )
+
+    return {"message": "Collection deleted successfully"}
 
 frontend_build = Path(__file__).resolve().parent.parent / "frontend" / "build"
 if frontend_build.is_dir():
