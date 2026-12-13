@@ -3,35 +3,48 @@ import axios from 'axios';
 import './App.css';
 
 // Use the same origin in production; CRA proxies API requests during development.
-const API_BASE = "";
+const API_BASE = '/api/collections';
 
 function App() {
   // State variables to manage our data
-  const [items, setItems] = useState([]);
+  const [collections, setCollections] = useState([]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [nameError, setNameError] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
 
   // useEffect hook runs when the component mounts
   useEffect(() => {
-    fetchItems();
+    fetchCollection();
   }, []);
 
-  // Function to fetch all items from the backend
-  const fetchItems = async () => {
-    try {
+  // Function to fetch all collections from the backend
+  const fetchCollection = async () => {
+   /* try {
       const response = await axios.get(`${API_BASE}/items/`);
       setItems(response.data);
       console.info(`[items] Loaded ${response.data.length} items`);
     } catch (error) {
       console.error("[items] Error fetching items:", error);
     }
+  };*/
+   try {
+      const response = await axios.get(API_BASE);
+      setCollections(response.data);
+    } catch (error) {
+      setError('Unable to load collections. Check your connection.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Function to create a new item
-  const createItem = async () => {
-    try {
+  // Function to create a new item changed to collection
+  const createCollection = async () => {
+   /* try {
       const response = await axios.post(`${API_BASE}/items/`, {
         name,
         description
@@ -44,11 +57,18 @@ function App() {
     } catch (error) {
       console.error("[items] Error creating item:", error);
     }
+  };*/
+    const response = await axios.post(API_BASE, {
+      name: name.trim(),
+      description: description.trim()
+    });
+
+    setCollections(previous => [...previous, response.data]);
   };
 
   // Function to update an existing item
-  const updateItem = async () => {
-    try {
+  const updateCollection = async () => {
+   /* try {
       const response = await axios.put(`${API_BASE}/items/${editingId}`, {
         name,
         description
@@ -62,24 +82,59 @@ function App() {
     } catch (error) {
       console.error("[items] Error updating item:", error);
     }
+  };*/
+  const response = await axios.put(
+      `${API_BASE}/${editingId}`,
+      {
+        name: name.trim(),
+        description: description.trim()
+      }
+    );
+
+    setCollections(previous =>
+      previous.map(collection =>
+        collection.id === editingId
+          ? response.data
+          : collection
+      )
+    );
   };
 
   // Function to delete an item
-  const deleteItem = async (id) => {
-    try {
+  const deleteCollection = async (id) => {
+    if (!window.confirm('Delete this sound collection?')) {
+      return;
+    }
+    /*try {
       await axios.delete(`${API_BASE}/items/${id}`);
       setItems(items.filter(item => item.id !== id));
       console.info(`[items] Deleted item ${id}`);
     } catch (error) {
       console.error("[items] Error deleting item:", error);
     }
+  };*/
+  try {
+      setError('');
+      await axios.delete(`${API_BASE}/${id}`);
+
+      setCollections(previous =>
+        previous.filter(collection => collection.id !== id)
+      );
+
+      if (editingId === id) cancelEdit();
+    } catch (error) {
+      setError('Unable to delete collection.');
+    }
   };
 
+
   // Function to start editing an item
-  const startEdit = (item) => {
-    setEditingId(item.id);
-    setName(item.name);
-    setDescription(item.description);
+  const startEdit = (collection) => {
+    setEditingId(collection.id);
+    setName(collection.name);
+    setDescription(collection.description);
+    setNameError('');
+    setError('');
   };
 
   // Function to cancel editing
@@ -90,74 +145,246 @@ function App() {
     setNameError('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
 
     if (!name.trim()) {
-      setNameError('Item cannot be empty,please provide a valid item name');
+      setNameError('Please enter a valid collection name.');
       return;
     }
 
     setNameError('');
-    if (editingId) {
-      updateItem();
-    } else {
-      createItem();
+    setError('');
+    setSaving(true);
+    
+    try {
+      if (editingId !== null) {
+        await updateCollection();
+      } else {
+        await createCollection();
+      }
+
+      cancelEdit();
+    } catch (error) {
+      setError('Unable to save collection. Please try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
-    <div className="App">
-      <h1>My FirstCRUD App with FastAPI and React</h1>
+        <div className="soundspace">
 
-      <form className="item-form" onSubmit={handleSubmit} noValidate>
-        <h2>{editingId ? 'Edit Item' : 'Add New Item'}</h2>
-        <input
-          type="text"
-          placeholder="Name"
-          required
-          aria-invalid={Boolean(nameError)}
-          aria-describedby={nameError ? 'name-error' : undefined}
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            if (e.target.value.trim()) setNameError('');
-          }}
-        />
-        {nameError && <p className="field-error" id="name-error" role="alert">{nameError}</p>}
-        <input
-          type="text"
-          placeholder="Description"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
-        {editingId ? (
-          <>
-            <button type="submit">Update</button>
-            <button type="button" onClick={cancelEdit}>Cancel</button>
-          </>
-        ) : (
-          <button type="submit">Create</button>
-        )}
-      </form>
+      <aside className="sidebar">
+        <div className="brand">
+          <i className="bi bi-soundwave"></i>
+          Sound<span>Space</span>
+        </div>
 
-      <div className="items-list">
-        <h2>Items</h2>
-        {items.length === 0 ? (
-          <p>No items found</p>
-        ) : (
-          <ul>
-            {items.map(item => (
-              <li key={item.id}>
-                <h3>{item.name}</h3>
-                <p>{item.description}</p>
-                <button onClick={() => startEdit(item)}>Edit</button>
-                <button onClick={() => deleteItem(item.id)}>Delete</button>
-              </li>
-            ))}
-          </ul>
+        <p className="nav-heading">WORKSPACE</p>
+
+        <nav className="navigation">
+          <button disabled>
+            <i className="bi bi-search"></i>
+            Discover
+          </button>
+
+          <button className="active" aria-current="page">
+            <i className="bi bi-folder2-open"></i>
+            Collections
+          </button>
+
+          <button disabled>
+            <i className="bi bi-heart"></i>
+            Favourites
+          </button>
+
+          <button disabled>
+            <i className="bi bi-bar-chart"></i>
+            Popular Sounds
+          </button>
+
+          <button disabled>
+            <i className="bi bi-book"></i>
+            Learn
+          </button>
+        </nav>
+
+        <div className="sidebar-footer">
+          <i className="bi bi-headphones"></i>
+          Built for creators.
+        </div>
+      </aside>
+
+      <main className="main-content">
+
+        <header className="page-header">
+          <p className="eyebrow">YOUR SOUND WORKSPACE</p>
+          <h1>My Collections</h1>
+          <p className="muted">
+            Organise your sound effects and creative projects
+            in one place.
+          </p>
+        </header>
+
+        <section className="hero-panel">
+          <div>
+            <p className="eyebrow">SOUNDSPACE</p>
+            <h2>Every great story has a sound.</h2>
+            <p>
+              Build your personal library of sound effects
+              for your next creative project.
+            </p>
+          </div>
+
+          <i className="bi bi-soundwave hero-icon"></i>
+        </section>
+
+        {error && (
+          <div className="alert alert-danger" role="alert">
+            {error}
+          </div>
         )}
-      </div>
+
+        <section className="collection-form">
+          <h2>
+            {editingId !== null
+              ? 'Edit Collection'
+              : 'Create a Collection'}
+          </h2>
+
+          <form onSubmit={handleSubmit} noValidate>
+            <label htmlFor="collection-name">
+              Collection name
+            </label>
+
+            <input
+              id="collection-name"
+              className="form-control"
+              placeholder="e.g. Horror Sound Effects"
+              value={name}
+              maxLength={100}
+              required
+              aria-invalid={Boolean(nameError)}
+              aria-describedby={nameError ? 'name-error' : undefined}
+              onChange={event => {
+                setName(event.target.value);
+                if (event.target.value.trim()) setNameError('');
+              }}
+            />
+
+            {nameError && (
+              <p id="name-error" className="field-error" role="alert">
+                {nameError}
+              </p>
+            )}
+
+            <label htmlFor="collection-description">
+              Description
+            </label>
+
+            <textarea
+              id="collection-description"
+              className="form-control"
+              placeholder="What is this collection for?"
+              value={description}
+              maxLength={500}
+              rows={3}
+              onChange={event =>
+                setDescription(event.target.value)
+              }
+            />
+
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={saving}
+              >
+                <i className="bi bi-plus-lg"></i>
+                {saving
+                  ? 'Saving...'
+                  : editingId !== null
+                    ? 'Save Changes'
+                    : 'Create Collection'}
+              </button>
+
+              {editingId !== null && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={cancelEdit}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+
+        <section className="collections-section">
+          <div className="section-heading">
+            <h2>Your Collections</h2>
+            <span className="muted">
+              {collections.length} collections
+            </span>
+          </div>
+
+          {loading ? (
+            <p role="status">Loading collections...</p>
+          ) : collections.length === 0 ? (
+            <div className="empty-state">
+              <i className="bi bi-folder2-open"></i>
+              <h3>No collections yet</h3>
+              <p>Create your first sound collection above.</p>
+            </div>
+          ) : (
+            <div className="collection-grid">
+              {collections.map(collection => (
+                <article
+                  className="collection-card"
+                  key={collection.id}
+                >
+                  <div className="collection-icon">
+                    <i className="bi bi-folder-fill"></i>
+                  </div>
+
+                  <h3>{collection.name}</h3>
+
+                  <p>
+                    {collection.description || 'No description'}
+                  </p>
+
+                  <div className="card-actions">
+                    <button
+                      className="secondary-button"
+                      onClick={() => startEdit(collection)}
+                      aria-label={`Edit ${collection.name}`}
+                    >
+                      <i className="bi bi-pencil"></i> Edit
+                    </button>
+
+                    <button
+                      className="delete-button"
+                      onClick={() =>
+                        deleteCollection(collection.id)
+                      }
+                      aria-label={`Delete ${collection.name}`}
+                    >
+                      <i className="bi bi-trash"></i> Delete
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <footer className="page-footer">
+          SoundSpace · Cloud Application Development
+        </footer>
+
+      </main>
     </div>
   );
 }
