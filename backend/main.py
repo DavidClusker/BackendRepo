@@ -6,6 +6,9 @@ import models, schemas
 from database import SessionLocal, engine
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
+from fastapi import Query
+from API_service import search_sounds
+from sqlalchemy.exc import IntegrityError
 import logging
 
 
@@ -93,12 +96,14 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     logging.info("Deleted item id=%s", item_id)
     return {"message": "Item deleted successfully"}
 
-# SoundSpace - Collection REST API
 
+# SoundSpace - Collection REST API
 # CREATE - Create a new sound collection
-@app.post("/api/collections",
-          response_model=schemas.Collection,
-          status_code=201)
+@app.post(
+    "/api/collections",
+    response_model=schemas.Collection,
+    status_code=201
+)
 def create_collection(
     collection: schemas.CollectionCreate,
     db: Session = Depends(get_db)
@@ -119,8 +124,10 @@ def create_collection(
 
 
 # READ - Retrieve all sound collections
-@app.get("/api/collections",
-         response_model=list[schemas.Collection])
+@app.get(
+    "/api/collections",
+    response_model=list[schemas.Collection]
+)
 def read_collections(db: Session = Depends(get_db)):
     collections = db.query(models.Collection).all()
 
@@ -131,9 +138,32 @@ def read_collections(db: Session = Depends(get_db)):
     return collections
 
 
+# SoundSpace - Sound Discovery API
+@app.get("/api/sounds/search")
+def discover_sounds(
+    query: str = Query(
+        ...,
+        min_length=1,
+        max_length=100
+    ),
+    page: int = Query(default=1, ge=1)
+):
+    query = query.strip()
+
+    if not query:
+        raise HTTPException(
+            status_code=422,
+            detail="Search query cannot be empty"
+        )
+
+    return search_sounds(query, page)
+
+
 # READ - Retrieve a single collection
-@app.get("/api/collections/{collection_id}",
-         response_model=schemas.Collection)
+@app.get(
+    "/api/collections/{collection_id}",
+    response_model=schemas.Collection
+)
 def read_collection(
     collection_id: int,
     db: Session = Depends(get_db)
@@ -152,8 +182,10 @@ def read_collection(
 
 
 # UPDATE - Update an existing collection
-@app.put("/api/collections/{collection_id}",
-         response_model=schemas.Collection)
+@app.put(
+    "/api/collections/{collection_id}",
+    response_model=schemas.Collection
+)
 def update_collection(
     collection_id: int,
     collection: schemas.CollectionCreate,
@@ -206,6 +238,140 @@ def delete_collection(
     )
 
     return {"message": "Collection deleted successfully"}
+
+
+# SoundSpace - Collection Sound REST API
+
+# CREATE - Save a sound to a collection
+@app.post(
+    "/api/collections/{collection_id}/sounds",
+    response_model=schemas.CollectionSound,
+    status_code=201
+)
+def add_sound_to_collection(
+    collection_id: int,
+    sound: schemas.CollectionSoundCreate,
+    db: Session = Depends(get_db)
+):
+    collection = db.query(models.Collection).filter(
+        models.Collection.id == collection_id
+    ).first()
+
+    if collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
+
+    existing_sound = db.query(models.CollectionSound).filter(
+        models.CollectionSound.collection_id == collection_id,
+        models.CollectionSound.freesound_id == sound.freesound_id
+    ).first()
+
+    if existing_sound is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Sound already exists in this collection"
+        )
+
+    db_sound = models.CollectionSound(
+        collection_id=collection_id,
+        **sound.model_dump()
+    )
+
+    db.add(db_sound)
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+
+        duplicate = db.query(models.CollectionSound).filter(
+            models.CollectionSound.collection_id == collection_id,
+            models.CollectionSound.freesound_id == sound.freesound_id
+        ).first()
+
+        if duplicate is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Sound already exists in this collection"
+            )
+
+        raise
+
+    db.refresh(db_sound)
+
+    logging.info(
+        "Saved sound id=%s to collection id=%s",
+        db_sound.id,
+        collection_id
+    )
+
+    return db_sound
+
+
+# READ - Retrieve sounds from a collection
+@app.get(
+    "/api/collections/{collection_id}/sounds",
+    response_model=list[schemas.CollectionSound]
+)
+def get_collection_sounds(
+    collection_id: int,
+    db: Session = Depends(get_db)
+):
+    collection = db.query(models.Collection).filter(
+        models.Collection.id == collection_id
+    ).first()
+
+    if collection is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Collection not found"
+        )
+
+    sounds = db.query(models.CollectionSound).filter(
+        models.CollectionSound.collection_id == collection_id
+    ).order_by(models.CollectionSound.id).all()
+
+    logging.info(
+        "Retrieved %s sounds from collection id=%s",
+        len(sounds),
+        collection_id
+    )
+
+    return sounds
+
+
+# DELETE - Remove a sound from a collection
+@app.delete(
+    "/api/collections/{collection_id}/sounds/{sound_id}"
+)
+def remove_sound_from_collection(
+    collection_id: int,
+    sound_id: int,
+    db: Session = Depends(get_db)
+):
+    sound = db.query(models.CollectionSound).filter(
+        models.CollectionSound.id == sound_id,
+        models.CollectionSound.collection_id == collection_id
+    ).first()
+
+    if sound is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Sound not found in collection"
+        )
+
+    db.delete(sound)
+    db.commit()
+
+    logging.info(
+        "Removed sound id=%s from collection id=%s",
+        sound_id,
+        collection_id
+    )
+
+    return {"message": "Sound removed successfully"}
 
 frontend_build = Path(__file__).resolve().parent.parent / "frontend" / "build"
 if frontend_build.is_dir():

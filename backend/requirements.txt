@@ -4,3 +4,5 @@ uvicorn>=0.22,<1
 sqlalchemy>=2.0,<3
 pytest
 httpx
+requests
+python-dotenv

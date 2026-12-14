@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import Discover from './components/Discover';
+import AudioPlayer from './components/AudioPlayer';
 import './App.css';
 
 // Use the same origin in production; CRA proxies API requests during development.
@@ -15,6 +17,14 @@ function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [activePage, setActivePage] = useState('collections');
+  // State variables for viewing saved collection sounds
+ const [selectedCollection, setSelectedCollection] = useState(null);
+ const [collectionSounds, setCollectionSounds] = useState([]);
+ const [soundsLoading, setSoundsLoading] = useState(false);
+ const [soundsError, setSoundsError] = useState('');
+ const [activeSound, setActiveSound] = useState(null);
+ const [removingSound, setRemovingSound] = useState(null);
 
 
   // useEffect hook runs when the component mounts
@@ -98,6 +108,10 @@ function App() {
           : collection
       )
     );
+    
+    if (selectedCollection?.id === editingId) {
+      setSelectedCollection(response.data);
+    }
   };
 
   // Function to delete an item
@@ -122,11 +136,68 @@ function App() {
       );
 
       if (editingId === id) cancelEdit();
+      if (selectedCollection?.id === id) {
+        setSelectedCollection(null);
+        setCollectionSounds([]);
+        setActiveSound(null);
+        setSoundsError('');
+      }
     } catch (error) {
       setError('Unable to delete collection.');
     }
   };
 
+// Function to retrieve saved sounds from a collection
+const viewCollectionSounds = async (collection) => {
+  setSelectedCollection(collection);
+  setCollectionSounds([]);
+  setActiveSound(null);
+  setSoundsError('');
+  setSoundsLoading(true);
+
+  try {
+    const response = await axios.get(
+      `${API_BASE}/${collection.id}/sounds`
+    );
+
+    setCollectionSounds(response.data);
+
+  } catch (error) {
+    setSoundsError('Unable to load saved sounds.');
+  } finally {
+    setSoundsLoading(false);
+  }
+};
+
+
+// Function to remove a saved sound from a collection
+const removeCollectionSound = async (soundId) => {
+  if (!window.confirm('Remove this sound from your collection?')) {
+    return;
+  }
+
+  setSoundsError('');
+  setRemovingSound(soundId);
+
+  try {
+    await axios.delete(
+      `${API_BASE}/${selectedCollection.id}/sounds/${soundId}`
+    );
+
+    setCollectionSounds(previous =>
+      previous.filter(sound => sound.id !== soundId)
+    );
+
+    if (activeSound === soundId) {
+      setActiveSound(null);
+    }
+
+  } catch (error) {
+    setSoundsError('Unable to remove sound. Please try again.');
+  } finally {
+    setRemovingSound(null);
+  }
+};
 
   // Function to start editing an item
   const startEdit = (collection) => {
@@ -184,12 +255,18 @@ function App() {
         <p className="nav-heading">WORKSPACE</p>
 
         <nav className="navigation">
-          <button disabled>
-            <i className="bi bi-search"></i>
-            Discover
-          </button>
+          <button
+              className={activePage === 'discover' ? 'active' : ''}
+              onClick={() => setActivePage('discover')}
+            >
+              <i className="bi bi-search"></i>
+              Discover
+            </button>
 
-          <button className="active" aria-current="page">
+          <button
+            className={activePage === 'collections' ? 'active' : ''}
+            onClick={() => setActivePage('collections')}
+          >
             <i className="bi bi-folder2-open"></i>
             Collections
           </button>
@@ -217,6 +294,10 @@ function App() {
       </aside>
 
       <main className="main-content">
+        {activePage === 'discover' ? (
+            <Discover collections={collections} />
+          ) : (
+            <>
 
         <header className="page-header">
           <p className="eyebrow">YOUR SOUND WORKSPACE</p>
@@ -357,6 +438,17 @@ function App() {
 
                   <div className="card-actions">
                     <button
+                      type="button"
+                      className="primary-button"
+                      disabled={soundsLoading || removingSound !== null}
+                      onClick={() => viewCollectionSounds(collection)}
+                      aria-label={`View sounds in ${collection.name}`}
+                    >
+                      <i className="bi bi-music-note-list"></i>
+                      View Sounds
+                    </button>
+
+                    <button
                       className="secondary-button"
                       onClick={() => startEdit(collection)}
                       aria-label={`Edit ${collection.name}`}
@@ -379,10 +471,124 @@ function App() {
             </div>
           )}
         </section>
+        {/* Display sounds saved inside the selected collection */}
+          {selectedCollection && (
+            <section className="saved-sounds-section">
+
+              <div className="section-heading">
+                <div>
+                  <p className="eyebrow">YOUR SOUND LIBRARY</p>
+                  <h2>{selectedCollection.name}</h2>
+                  <p className="muted">
+                    {collectionSounds.length} saved sounds
+                  </p>
+                </div>
+
+                <button
+                  className="secondary-button"
+                  disabled={soundsLoading || removingSound !== null}
+                  onClick={() => {
+                    setSelectedCollection(null);
+                    setCollectionSounds([]);
+                    setActiveSound(null);
+                    setSoundsError('');
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+
+              {soundsError && (
+                <div className="alert alert-danger" role="alert">
+                  {soundsError}
+                </div>
+              )}
+
+              {soundsLoading ? (
+                <p role="status">Loading saved sounds...</p>
+              ) : collectionSounds.length === 0 ? (
+                <div className="empty-state">
+                  <i className="bi bi-music-note-list"></i>
+                  <h3>No saved sounds yet</h3>
+                  <p>Discover sounds and save them to this collection.</p>
+                </div>
+              ) : (
+                <div className="sound-results">
+                  {collectionSounds.map(sound => (
+                    <article className="sound-card" key={sound.id}>
+
+                      <div className="sound-card-header">
+                        <div className="collection-icon">
+                          <i className="bi bi-music-note-beamed"></i>
+                        </div>
+
+                        <div className="sound-information">
+                          <h3>{sound.name}</h3>
+                          <p className="muted">
+                            By {sound.username} ·
+                            {' '}{Math.round(sound.duration)} seconds
+                          </p>
+                        </div>
+                      </div>
+
+                      {activeSound === sound.id ? (
+                        <AudioPlayer url={sound.preview_url} />
+                      ) : (
+                        <button
+                          className="secondary-button"
+                          onClick={() => setActiveSound(sound.id)}
+                        >
+                          <i className="bi bi-play-circle"></i>
+                          Load Preview
+                        </button>
+                      )}
+
+                      <div className="sound-meta">
+                        <a
+                          href={sound.license}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          View Licence
+                        </a>
+
+                        <a
+                          href={sound.source_url}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          View on Freesound
+                        </a>
+                      </div>
+
+                      <div className="card-actions">
+                        <button
+                          className="delete-button"
+                          disabled={removingSound !== null}
+                          onClick={() => removeCollectionSound(sound.id)}
+                        >
+                          <i className="bi bi-trash"></i>
+                          {removingSound === sound.id
+                            ? 'Removing...'
+                            : 'Remove Sound'}
+                        </button>
+                      </div>
+
+                    </article>
+                  ))}
+                </div>
+              )}
+
+            </section>
+          )}
 
         <footer className="page-footer">
           SoundSpace · Cloud Application Development
         </footer>
+
+          </>
+
+          )}
 
       </main>
     </div>
